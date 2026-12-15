@@ -1,0 +1,116 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isic-4663
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.buildingmaterialswholesale.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isic-4663")
+  (:iri-base "https://itonami.cloud/ns/building-materials-wholesale#")
+
+  (class :building-materials-wholesale/BuildingOrder
+    (:extends [:kotoba/Resource])
+    (:implements [:building-materials-wholesale/DomainGovernedArtifact])
+    (:primary-key :building-materials-wholesale/entityId)
+    (:required [:building-materials-wholesale/entityId :building-materials-wholesale/orderReference :building-materials-wholesale/jurisdictionCode :building-materials-wholesale/totalAmount :building-materials-wholesale/requestedDeliveryDate :building-materials-wholesale/isApproved])
+    (:invariant "No building order may be approved unless all associated regulatory checks for the jurisdiction have result 'pass' and the counterparty is le")
+    (:meaning "Governor"))
+
+  (class :building-materials-wholesale/CounterpartyRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:building-materials-wholesale/DomainGovernedArtifact])
+    (:primary-key :building-materials-wholesale/entityId)
+    (:required [:building-materials-wholesale/entityId :building-materials-wholesale/counterpartyName :building-materials-wholesale/creditScore :building-materials-wholesale/sanctionsCleared :building-materials-wholesale/leadFreeCertified :building-materials-wholesale/lastScreeningDate])
+    (:invariant "A counterparty with creditScore below 40 or sanctionsCleared false must not have any active building orders.")
+    (:meaning "Invariant"))
+
+  (class :building-materials-wholesale/MaterialBatch
+    (:extends [:kotoba/Resource])
+    (:implements [:building-materials-wholesale/DomainGovernedArtifact])
+    (:primary-key :building-materials-wholesale/entityId)
+    (:required [:building-materials-wholesale/entityId :building-materials-wholesale/batchCode :building-materials-wholesale/materialCategory :building-materials-wholesale/quantity :building-materials-wholesale/certificationExpiry :building-materials-wholesale/isDispatched])
+    (:invariant "Every material batch must be linked to at least one building order and one dispatch log before invoice settlement is permitted.")
+    (:meaning "Provenance"))
+
+  (class :building-materials-wholesale/InvoiceSettlement
+    (:extends [:kotoba/Resource])
+    (:implements [:building-materials-wholesale/DomainGovernedArtifact])
+    (:primary-key :building-materials-wholesale/entityId)
+    (:required [:building-materials-wholesale/entityId :building-materials-wholesale/invoiceNumber :building-materials-wholesale/amountDue :building-materials-wholesale/paymentStatus :building-materials-wholesale/issuedDate :building-materials-wholesale/isSettled])
+    (:invariant "Regulatory checks are scoped to a single jurisdictionCode; cross-jurisdiction checks are not valid and must be re-executed per jurisdiction.")
+    (:meaning "Boundary"))
+
+  (class :building-materials-wholesale/RegulatoryCheck
+    (:extends [:kotoba/Resource])
+    (:implements [:building-materials-wholesale/DomainGovernedArtifact])
+    (:primary-key :building-materials-wholesale/entityId)
+    (:required [:building-materials-wholesale/entityId :building-materials-wholesale/checkType :building-materials-wholesale/jurisdictionCode :building-materials-wholesale/result :building-materials-wholesale/checkedAt :building-materials-wholesale/isBlocking])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A per-jurisdiction regulatory verification event covering potable-water-product, sanctions and contract-on-file requirements."))
+
+  (class :building-materials-wholesale/DispatchLog
+    (:extends [:kotoba/Resource])
+    (:implements [:building-materials-wholesale/DomainGovernedArtifact])
+    (:primary-key :building-materials-wholesale/entityId)
+    (:required [:building-materials-wholesale/entityId :building-materials-wholesale/shipmentId :building-materials-wholesale/carrierName :building-materials-wholesale/dispatchedAt :building-materials-wholesale/estimatedArrival :building-materials-wholesale/isDelivered])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A physical dispatch event recording shipment of material batches to a counterparty."))
+
+  (relation :building-materials-wholesale/orderContainsBatch
+    (:from :building-materials-wholesale/BuildingOrder)
+    (:to :building-materials-wholesale/MaterialBatch)
+    (:foreign-key :building-materials-wholesale/entityId))
+
+  (relation :building-materials-wholesale/orderBilledByInvoice
+    (:from :building-materials-wholesale/BuildingOrder)
+    (:to :building-materials-wholesale/InvoiceSettlement)
+    (:foreign-key :building-materials-wholesale/entityId))
+
+  (relation :building-materials-wholesale/counterpartyOrderedBy
+    (:from :building-materials-wholesale/CounterpartyRecord)
+    (:to :building-materials-wholesale/BuildingOrder)
+    (:foreign-key :building-materials-wholesale/entityId))
+
+  (relation :building-materials-wholesale/batchShippedVia
+    (:from :building-materials-wholesale/MaterialBatch)
+    (:to :building-materials-wholesale/DispatchLog)
+    (:foreign-key :building-materials-wholesale/entityId))
+
+  (relation :building-materials-wholesale/counterpartyVerifiedBy
+    (:from :building-materials-wholesale/CounterpartyRecord)
+    (:to :building-materials-wholesale/RegulatoryCheck)
+    (:foreign-key :building-materials-wholesale/entityId))
+
+  (action :building-materials-wholesale/approve-building-order
+    (:target :building-materials-wholesale/BuildingOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Approves a building order after all regulatory checks have passed and counterparty credit is within threshold."))
+
+  (action :building-materials-wholesale/screen-counterparty
+    (:target :building-materials-wholesale/CounterpartyRecord)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Executes sanctions screening and potable-water-product certification verification for a counterparty."))
+
+  (action :building-materials-wholesale/dispatch-material-batch
+    (:target :building-materials-wholesale/MaterialBatch)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Initiates physical dispatch of a material batch, creating a dispatch log and updating batch status."))
+
+  (action :building-materials-wholesale/settle-invoice
+    (:target :building-materials-wholesale/InvoiceSettlement)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Records payment against an invoice and transitions settlement status to settled."))
+
+  (action :building-materials-wholesale/flag-regulatory-failure
+    (:target :building-materials-wholesale/RegulatoryCheck)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Marks a regulatory check as failed and blocks downstream order processing for the associated jurisdiction."))
+
+)
